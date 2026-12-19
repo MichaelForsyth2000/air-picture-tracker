@@ -205,7 +205,10 @@ def run_tracker(tracks, t_start, t_end, radar_config, tracker_config=TrackerConf
             e, n = truth_at(g, np.array([t_eval]))
             if not np.isnan(e[0]) and radar_config.min_range_m <= np.hypot(e[0], n[0]) <= radar_config.max_range_m:
                 truth_xy.append([e[0], n[0]])
-        est = tracker.estimates(t_eval)
+        # Score only estimates inside radar coverage, the same rule as truth.
+        # Coasted tracks in the blind zone stay alive but aren't scored as false.
+        est = [(tid, p) for tid, p in tracker.estimates(t_eval)
+               if radar_config.min_range_m <= np.hypot(p[0], p[1]) <= radar_config.max_range_m]
         total, loc, missed, false = gospa(truth_xy, [p for _, p in est])
         rows.append({"scan": scan, "time": t_eval, "gospa": total, "localisation": loc,
                      "missed": missed, "false": false, "n_true": len(truth_xy), "n_tracks": len(est)})
