@@ -1,0 +1,4 @@
+split,days,aircraft,tracks,flight_hours,median_track_min
+train,14,652,2526,348.3,6.1
+calibration,7,244,895,121.6,6.1
+test,7,336,1084,140.2,5.8
