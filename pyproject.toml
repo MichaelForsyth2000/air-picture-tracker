@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "air-picture"
+version = "0.1.0"
+description = "Multi-target air tracking: Kalman/IMM + learned motion model + conformal cones"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["numpy", "scipy", "pandas", "matplotlib", "scikit-learn"]
+
+[project.optional-dependencies]
+bench = ["stonesoup>=1.9"]
+ml = ["torch<2.16"]
+dev = ["pytest>=9"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
