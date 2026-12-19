@@ -116,14 +116,18 @@ def clean_reports(df):
     return df[~glitch]
 
 
-def add_segments(df, max_gap_s=MAX_GAP_S):
-    """Split each aircraft's reports into segments wherever the gap > max_gap_s.
+def add_segments(df, max_gap_s=MAX_GAP_S, max_speed_ms=MAX_SPEED_MS):
+    """Split each aircraft's reports into segments wherever the gap > max_gap_s
+    or the position jumps faster than max_speed_ms (a run of bad positions
+    that the single-point glitch filter can't remove).
 
     Adds a 'track' column, e.g. 'a1b2c3_0', 'a1b2c3_1'.
     """
     df = df.sort_values(["icao", "time"]).copy()
-    gap = df.groupby("icao")["t"].diff()
-    new_segment = gap.isna() | (gap > max_gap_s)
+    g = df.groupby("icao")
+    gap = g["t"].diff()
+    jump = np.hypot(g["east_m"].diff(), g["north_m"].diff()) / gap
+    new_segment = gap.isna() | (gap > max_gap_s) | (jump > max_speed_ms)
     segment = new_segment.groupby(df["icao"]).cumsum() - 1
     df["track"] = df["icao"].astype(str) + "_" + segment.astype(str)
     return df.reset_index(drop=True)
@@ -145,3 +149,4 @@ def track_summary(df):
         "max_alt_ft": g["alt_ft"].max(),
     })
     return out.reset_index()
+
