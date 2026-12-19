@@ -93,7 +93,7 @@ def track_samples(track, config=RadarConfig(), seed=0):
         if speed < 15:              # hovering helicopters / bad starts: heading meaningless
             continue
         heading = np.arctan2(vel[1], vel[0])
-        row = {"time": t, "speed": speed,
+        row = {"time": t, "east": pos[0], "north": pos[1], "heading": heading, "speed": speed,
                "p_turn": float(imm.mu[1] + imm.mu[2]), "p_left": float(imm.mu[1]),
                "track_age_s": t - times[0], "range_km": float(np.hypot(*pos)) / 1000}
 
