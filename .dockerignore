@@ -7,3 +7,4 @@ figures/
 **/__pycache__/
 models/*
 !models/service_bundle.joblib
+!models/edge/

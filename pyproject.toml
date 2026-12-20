@@ -15,6 +15,6 @@ bench = ["stonesoup>=1.9"]
 ml = ["torch<2.16"]
 dev = ["pytest>=9"]
 api = ["fastapi", "uvicorn[standard]", "httpx"]
-
+edge = ["onnxruntime", "skl2onnx"]
 [tool.setuptools.packages.find]
 where = ["src"]

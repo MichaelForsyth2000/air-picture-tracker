@@ -41,6 +41,7 @@ FLAG_CHECK_EVERY_S = 12.0     # same spacing as the offline checks in step 9
 FLAG_CONSECUTIVE = 2
 HISTORY_KEEP_S = 60.0
 AUDIT_KEEP = 500
+EDGE_MODEL_DIR = os.environ.get("EDGE_MODEL_DIR")   # set on an edge node: use the ONNX models
 
 
 # ---------- request and response shapes ----------
@@ -225,23 +226,33 @@ app = FastAPI(title="Air picture tracker",
 _state = {}
 
 
+def model_source():
+    return Path(EDGE_MODEL_DIR) / "edge_meta.json" if EDGE_MODEL_DIR else BUNDLE_PATH
+
+
 def picture():
     if "picture" not in _state:
-        if not BUNDLE_PATH.exists():
-            raise HTTPException(503, f"model bundle not found at {BUNDLE_PATH}; "
-                                     "run scripts/export_service_bundle.py")
-        _state["picture"] = AirPicture(joblib.load(BUNDLE_PATH))
+        if not model_source().exists():
+            raise HTTPException(503, f"models not found at {model_source()}; run "
+                                     "scripts/export_service_bundle.py (and export_onnx.py for edge)")
+        if EDGE_MODEL_DIR:
+            from air_picture.edge import load_onnx_bundle
+            bundle = load_onnx_bundle(EDGE_MODEL_DIR)
+        else:
+            bundle = joblib.load(BUNDLE_PATH) | {"backend": "scikit-learn"}
+        _state["picture"] = AirPicture(bundle)
     return _state["picture"]
 
 
 @app.get("/health")
 def health():
-    ok = BUNDLE_PATH.exists()
-    info = {"status": "ok" if ok else "no model bundle", "bundle": str(BUNDLE_PATH)}
+    ok = model_source().exists()
+    info = {"status": "ok" if ok else "no models", "models": str(model_source())}
     if ok:
         pic = picture()
-        info |= {"bundle_created": pic.bundle["created"], "trained_on": pic.bundle["trained_on"],
-                 "radar": pic.bundle["radar"], "live_tracks": len(pic.tracker.tracks)}
+        info |= {"backend": pic.bundle["backend"], "bundle_created": pic.bundle["created"],
+                 "trained_on": pic.bundle["trained_on"], "radar": pic.bundle["radar"],
+                 "live_tracks": len(pic.tracker.tracks)}
     return info
 
 
