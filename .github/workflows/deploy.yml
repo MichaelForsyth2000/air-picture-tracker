@@ -1,0 +1,58 @@
+# .github/workflows/deploy.yml
+# Builds the service image, pushes it to GitHub's container registry (ghcr.io),
+# logs in to Azure with OIDC (no stored passwords) and rolls the container app
+# onto the new image, then checks /health answers.
+name: deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**", "models/edge/**", "Dockerfile", "pyproject.toml", ".github/workflows/deploy.yml"]
+
+permissions:
+  contents: read
+  packages: write     # push the image to ghcr.io
+  id-token: write     # let GitHub issue the OIDC token Azure trusts
+
+env:
+  IMAGE: ghcr.io/michaelforsyth2000/air-picture-tracker
+  APP: air-picture
+  RG: air-picture-rg
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }},${{ env.IMAGE }}:latest
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Roll the container app onto the new image
+        run: az containerapp update --name $APP --resource-group $RG --image $IMAGE:${{ github.sha }}
+
+      - name: Smoke test /health
+        run: |
+          URL=$(az containerapp show --name $APP --resource-group $RG --query properties.configuration.ingress.fqdn -o tsv)
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS "https://$URL/health"; then echo; echo "live at https://$URL/docs"; exit 0; fi
+            sleep 20   # first request after scale-to-zero has to start the container
+          done
+          exit 1
+

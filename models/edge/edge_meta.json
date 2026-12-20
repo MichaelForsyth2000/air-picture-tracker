@@ -1,0 +1,48 @@
+{
+  "features": [
+    "speed",
+    "p_turn",
+    "p_left",
+    "track_age_s",
+    "range_km",
+    "turn_rate_4",
+    "turn_rate_8",
+    "turn_rate_16",
+    "turn_rate_32",
+    "accel_4",
+    "accel_8",
+    "accel_16",
+    "accel_32",
+    "hist_x_4",
+    "hist_x_8",
+    "hist_x_16",
+    "hist_x_32",
+    "hist_y_4",
+    "hist_y_8",
+    "hist_y_16",
+    "hist_y_32"
+  ],
+  "alpha": 0.1,
+  "scale": {
+    "10": 2.0948905533869433,
+    "30": 2.654066928899123,
+    "60": 2.9127783097256903
+  },
+  "fixed": {
+    "10": 209.92154988117662,
+    "30": 798.3407269573912,
+    "60": 1980.6787395997044
+  },
+  "flag_threshold_m": 1825.745641788264,
+  "radar": {
+    "scan_period_s": 4.0,
+    "sigma_range_m": 50.0,
+    "sigma_bearing_deg": 0.15,
+    "pd": 0.9,
+    "clutter_per_scan": 5.0,
+    "min_range_m": 500.0,
+    "max_range_m": 40000.0
+  },
+  "created": "2026-12-20T09:35:14+00:00",
+  "trained_on": "TrajAir 7days1 + 7days3 (train), 7days2 (calibration); simulated radar"
+}
