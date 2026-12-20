@@ -14,6 +14,7 @@ dependencies = ["numpy", "scipy", "pandas", "matplotlib", "scikit-learn", "pymap
 bench = ["stonesoup>=1.9"]
 ml = ["torch<2.16"]
 dev = ["pytest>=9"]
+api = ["fastapi", "uvicorn[standard]", "httpx"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

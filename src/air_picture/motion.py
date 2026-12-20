@@ -52,6 +52,42 @@ def from_body(bx, by, heading):
     return c * bx - s * by, s * bx + c * by
 
 
+def history_features(mu, hist_t, hist_x, hist_v, t_first):
+    """Model inputs at the newest point of one track's IMM history.
+
+    mu: the IMM's current model probabilities [straight, left, right].
+    hist_t, hist_x, hist_v: times, filtered positions and velocities so far.
+    Returns a dict with the FEATURES plus time, position and heading, or
+    None if the aircraft is too slow for its heading to mean anything.
+    Used both for offline training and by the live service, so the model
+    always sees inputs built the same way.
+    """
+    t = hist_t[-1]
+    pos, vel = np.asarray(hist_x[-1]), np.asarray(hist_v[-1])
+    speed = float(np.hypot(*vel))
+    if speed < 15:              # hovering helicopters / bad starts: heading meaningless
+        return None
+    heading = float(np.arctan2(vel[1], vel[0]))
+    row = {"time": t, "east": float(pos[0]), "north": float(pos[1]), "heading": heading, "speed": speed,
+           "p_turn": float(mu[1] + mu[2]), "p_left": float(mu[1]),
+           "track_age_s": t - t_first, "range_km": float(np.hypot(*pos)) / 1000}
+    ht = np.asarray(hist_t)
+    hx, hv = np.asarray(hist_x), np.asarray(hist_v)
+    for lag in LAGS_S:
+        if t - lag < ht[0]:
+            for name in ("turn_rate", "accel", "hist_x", "hist_y"):
+                row[f"{name}_{lag}"] = np.nan
+            continue
+        vx = np.interp(t - lag, ht, hv[:, 0])
+        vy = np.interp(t - lag, ht, hv[:, 1])
+        px = np.interp(t - lag, ht, hx[:, 0])
+        py = np.interp(t - lag, ht, hx[:, 1])
+        row[f"turn_rate_{lag}"] = wrap(heading - np.arctan2(vy, vx)) / lag
+        row[f"accel_{lag}"] = (speed - np.hypot(vx, vy)) / lag
+        row[f"hist_x_{lag}"], row[f"hist_y_{lag}"] = to_body(px - pos[0], py - pos[1], heading)
+    return row
+
+
 def track_samples(track, config=RadarConfig(), seed=0):
     """Run IMM and CV along one aircraft's radar detections (no clutter).
 
@@ -88,29 +124,10 @@ def track_samples(track, config=RadarConfig(), seed=0):
         if k % SAMPLE_EVERY:
             continue
 
-        pos, vel = x[:2], x[2:4]
-        speed = float(np.hypot(*vel))
-        if speed < 15:              # hovering helicopters / bad starts: heading meaningless
+        row = history_features(imm.mu, hist_t, hist_x, hist_v, times[0])
+        if row is None:
             continue
-        heading = np.arctan2(vel[1], vel[0])
-        row = {"time": t, "east": pos[0], "north": pos[1], "heading": heading, "speed": speed,
-               "p_turn": float(imm.mu[1] + imm.mu[2]), "p_left": float(imm.mu[1]),
-               "track_age_s": t - times[0], "range_km": float(np.hypot(*pos)) / 1000}
-
-        ht = np.array(hist_t)
-        hx, hv = np.array(hist_x), np.array(hist_v)
-        for lag in LAGS_S:
-            if t - lag < ht[0]:
-                for name in ("turn_rate", "accel", "hist_x", "hist_y"):
-                    row[f"{name}_{lag}"] = np.nan
-                continue
-            vx = np.interp(t - lag, ht, hv[:, 0])
-            vy = np.interp(t - lag, ht, hv[:, 1])
-            px = np.interp(t - lag, ht, hx[:, 0])
-            py = np.interp(t - lag, ht, hx[:, 1])
-            row[f"turn_rate_{lag}"] = wrap(heading - np.arctan2(vy, vx)) / lag
-            row[f"accel_{lag}"] = (speed - np.hypot(vx, vy)) / lag
-            row[f"hist_x_{lag}"], row[f"hist_y_{lag}"] = to_body(px - pos[0], py - pos[1], heading)
+        pos, heading = np.array([row["east"], row["north"]]), row["heading"]
 
         for h in HORIZONS_S:
             te, tn = truth_at(track, np.array([t + h]))

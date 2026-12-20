@@ -1,0 +1,9 @@
+.venv*/
+.v/
+data/
+results/
+figures/
+.git/
+**/__pycache__/
+models/*
+!models/service_bundle.joblib

@@ -54,6 +54,7 @@ class Track:
     blind_scans: int = 0
     labels: list = field(default_factory=list)   # true source of each detection (scoring only)
     history: list = field(default_factory=list)  # filtered positions, for plotting
+    last_z: tuple = None           # last associated measurement (z, R), for the live service
 
 
 class Tracker:
@@ -98,10 +99,11 @@ class Tracker:
                     tr, r = self.tracks[i], rows[j]
                     tr.filt.predict(r.time - tr.t)
                     tr.filt.update(*meas[j])
+                    tr.last_z = meas[j]
                     tr.t = r.time
                     tr.hits += 1
                     tr.misses = 0
-                    tr.labels.append(r.track)
+                    tr.labels.append(getattr(r, "track", None))
                     tr.history.append(tr.filt.position()[0])
 
         # 3. Misses, confirmation, deletion
@@ -142,8 +144,8 @@ class Tracker:
                 r, (z2, R2) = leftovers[best]
                 f = make_filter(self.cfg.filter_name, self.cfg.q)
                 f.init(z1, R1, z2, R2, r.time - s_row.time)
-                self.tracks.append(Track(self.next_id, f, r.time, labels=[s_row.track, r.track],
-                                         history=[z1, z2]))
+                labels = [getattr(s_row, "track", None), getattr(r, "track", None)]
+                self.tracks.append(Track(self.next_id, f, r.time, labels=labels, history=[z1, z2]))
                 self.next_id += 1
         self.seeds = [leftovers[k] for k in range(len(leftovers)) if k not in taken]
 
