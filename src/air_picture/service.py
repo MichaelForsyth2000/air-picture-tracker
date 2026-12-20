@@ -4,6 +4,7 @@ POST /scan   one scan of detections -> confirmed tracks, each with its
              10/30/60 s prediction cones and an advisory flag
 GET  /health service status and which model bundle is loaded
 GET  /audit  the last scans processed (inputs summary, outputs, timing)
+POST /fuse   cloud role: fuse several radars' track reports into one picture
 POST /reset  forget all tracks (e.g. after the radar restarts)
 
 One service instance = one radar. State (the tracks) lives in memory.
@@ -36,12 +37,12 @@ from air_picture.radar import RadarConfig
 
 BUNDLE_PATH = Path(os.environ.get("BUNDLE_PATH", Path(__file__).resolve().parents[2]
                                   / "models" / "service_bundle.joblib"))
+EDGE_MODEL_DIR = os.environ.get("EDGE_MODEL_DIR")   # set on an edge node: use the ONNX models
 FLAG_HORIZON_S = 30
 FLAG_CHECK_EVERY_S = 12.0     # same spacing as the offline checks in step 9
 FLAG_CONSECUTIVE = 2
 HISTORY_KEEP_S = 60.0
 AUDIT_KEEP = 500
-EDGE_MODEL_DIR = os.environ.get("EDGE_MODEL_DIR")   # set on an edge node: use the ONNX models
 
 
 # ---------- request and response shapes ----------
@@ -70,9 +71,27 @@ class TrackOut(BaseModel):
     north_m: float
     speed_ms: float
     heading_deg: float
+    cov_m2: list[float] = Field(description="position covariance [east-east, east-north, north-north], m^2")
     cones: list[Cone]
     flag: bool
     flag_reason: str | None = None
+
+
+class ReportTrack(BaseModel):
+    east_m: float
+    north_m: float
+    cov_m2: list[float] = Field(min_length=3, max_length=3)
+
+
+class RadarReport(BaseModel):
+    radar: str
+    tracks: list[ReportTrack]
+
+
+class FuseRequest(BaseModel):
+    reports: list[RadarReport] = Field(description="each radar's tracks, in the shared east/north frame, "
+                                                   "all predicted to the same time")
+    method: str = Field("ci", pattern="^(ci|naive)$")
 
 
 class ScanResult(BaseModel):
@@ -203,12 +222,12 @@ class AirPicture:
                 if not st["preds"] or st["preds"][-1][0] < f["time"]:
                     st["preds"].append((f["time"], flag_cone.east_m, flag_cone.north_m))
                 self._check_flag(st, f)
-            p, _ = tr.filt.predict_ahead(scan.scan_end - tr.t)
+            p, P = tr.filt.predict_ahead(scan.scan_end - tr.t)
             v = tr.filt._combine([m.x for m in tr.filt.models], [m.P for m in tr.filt.models])[0][2:4]
             out.append(TrackOut(id=tr.id, east_m=float(p[0]), north_m=float(p[1]),
                                 speed_ms=float(np.hypot(*v)),
                                 heading_deg=float(np.degrees(np.arctan2(v[0], v[1])) % 360),
-                                cones=cones, flag=st["flag"], flag_reason=st["flag_reason"]))
+                                cov_m2=[float(P[0, 0]), float(P[0, 1]), float(P[1, 1])], cones=cones, flag=st["flag"], flag_reason=st["flag_reason"]))
         latency = (time.perf_counter() - start) * 1000
         if latency > 0.5 * self.radar.scan_period_s * 1000:
             reasons.append(f"processing took {latency:.0f} ms, over half the scan period")
@@ -264,6 +283,19 @@ def scan(body: Scan):
 @app.get("/audit")
 def audit(last: int = 50):
     return list(picture().audit)[-last:]
+
+
+@app.post("/fuse")
+def fuse(body: FuseRequest):
+    """Stateless track-to-track fusion (covariance intersection by default)."""
+    from air_picture.fusion import fuse_pictures
+    pictures = [[(np.array([t.east_m, t.north_m]),
+                  np.array([[t.cov_m2[0], t.cov_m2[1]], [t.cov_m2[1], t.cov_m2[2]]])) for t in r.tracks]
+                for r in body.reports]
+    fused = fuse_pictures(pictures, body.method)
+    return {"method": body.method, "radars": [r.radar for r in body.reports], "tracks": [
+        {"east_m": float(x[0]), "north_m": float(x[1]),
+         "cov_m2": [float(P[0, 0]), float(P[0, 1]), float(P[1, 1])], "radars": n} for x, P, n in fused]}
 
 
 @app.post("/reset")
