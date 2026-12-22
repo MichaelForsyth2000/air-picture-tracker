@@ -1,0 +1,7 @@
+scenario,fault_scans_degraded,reasons,gospa_fault_m,gospa_after_m,gospa_baseline_m,false_tracks_per_scan,recovery_s,degraded_outside_fault,flags,ghost_confirmed_after_s,ghost_flagged_scans,old_scan_rejected
+baseline,0/16,none,285.9,345.1,329.6,0.44,4.0,0,0,,,
+dropout,1/1,gap of N s,1064.7,442.6,329.6,0.61,20.0,0,0,,,
+blank,15/16,no detections at all in this scan,821.1,421.8,329.6,0.44,20.0,0,0,,,
+clutter storm,15/16,N detections in one scan,1050.8,417.0,329.6,2.2,4.0,0,0,,,
+ghost,0/16,none,446.8,508.2,329.6,0.44,4.0,0,0,12.0,0.0,
+out of order,0/16,none,285.9,345.1,329.6,0.44,4.0,0,0,,,True

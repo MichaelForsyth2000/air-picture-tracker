@@ -77,6 +77,21 @@ def test_gap_and_clutter_storm_mark_the_picture_degraded(client, radar):
     assert result["status"] == "degraded" and any("clutter storm" in r for r in result["reasons"])
 
 
+def test_storm_is_still_reported_after_it_has_spawned_tentative_tracks(client):
+    """Step 18 found that tentative tracks from a storm raised the storm limit until it hid itself."""
+    rng = np.random.default_rng(1)
+    for k in range(1, 6):
+        storm = [{"time": (k - 1) * 4 + i * 0.02, "range_m": float(rng.uniform(1000, 30000)),
+                  "bearing_deg": float(rng.uniform(0, 359))} for i in range(150)]
+        result = client.post("/scan", json={"scan_end": k * 4.0, "detections": storm}).json()
+        assert any("clutter storm" in r for r in result["reasons"]), k
+
+
+def test_empty_scan_is_reported(client):
+    result = client.post("/scan", json={"scan_end": 4.0, "detections": []}).json()
+    assert result["status"] == "degraded" and "no detections" in result["reasons"][0]
+
+
 def test_reset_forgets_tracks(client, tracks, radar):
     for body in scans_from(tracks, radar, t_end=80):
         client.post("/scan", json=body)

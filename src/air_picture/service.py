@@ -13,8 +13,8 @@ One service instance = one radar. State (the tracks) lives in memory.
 
 Responsible-AI behaviour built in:
 - every response says whether the service is "ok" or "degraded", and why
-  (gap in the scan sequence, clutter storm, inputs outside the radar's
-  coverage), so a user knows when not to trust the picture;
+  (gap in the scan sequence, clutter storm, an empty scan, inputs outside
+  the radar's coverage), so a user knows when not to trust the picture;
 - flags are advisory ("look at this track") and carry the reason;
 - every scan is written to an audit log with timings;
 - cones come from conformal calibration, so "90%" means what it says
@@ -131,9 +131,17 @@ class AirPicture:
                                          f"({self.last_scan_end}); send scans in order or POST /reset")
             if gap > 2.5 * period:
                 reasons.append(f"gap of {gap:.0f} s since last scan: tracks may have been dropped")
-        if len(frame) > 3 * self.radar.clutter_per_scan + 4 * max(len(self.tracker.tracks), 5):
+        # Count confirmed tracks only: a storm spawns many tentative tracks, and counting
+        # those raised the limit until the storm hid itself (found by step 18's robustness test).
+        confirmed = sum(tr.status == "confirmed" for tr in self.tracker.tracks)
+        if len(frame) > 3 * self.radar.clutter_per_scan + 4 * max(confirmed, 5):
             reasons.append(f"{len(frame)} detections in one scan: possible clutter storm or jamming, "
                            "expect false tracks")
+        # A real radar always sees some clutter, so a completely empty scan is suspicious:
+        # the radar may be blinded, and aircraft that vanish are not necessarily gone.
+        if len(frame) == 0 and self.radar.clutter_per_scan >= 3:
+            reasons.append("no detections at all in this scan: the radar may be blinded or jammed, "
+                           "missing aircraft are not necessarily gone")
         if len(frame):
             outside = (frame["range_m"] > self.radar.max_range_m).mean()
             if outside > 0.2:
