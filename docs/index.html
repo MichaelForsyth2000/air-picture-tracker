@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air picture tracker: replay</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root { --ink: #1d2430; --muted: #5b6575; --line: #d9dee6; --ok: #1f7a4d; --bad: #b3261e;
+          --track: #1f5fbf; --flag: #e07b00; --truth: #7a7f87; --clutter: #c94f7c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+  header { padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0 0 2px; }
+  header p { margin: 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: 1fr 320px; height: calc(100vh - 64px); }
+  #map { height: 100%; }
+  aside { border-left: 1px solid var(--line); padding: 14px 16px; overflow-y: auto; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, select { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  input[type=range] { width: 100%; margin: 8px 0 2px; }
+  .status { display: inline-block; padding: 2px 8px; border-radius: 10px; color: #fff; font-weight: 600; }
+  .status.ok { background: var(--ok); } .status.degraded { background: var(--bad); }
+  .flag { border-left: 3px solid var(--flag); padding: 4px 8px; margin: 6px 0; background: #fff6ea; }
+  .note { color: var(--muted); font-size: 13px; }
+  .legend div { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  label { display: block; margin: 3px 0; }
+  table { border-collapse: collapse; width: 100%; } td { padding: 2px 0; } td:last-child { text-align: right; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } #map { height: 60vh; } aside { border-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Air picture tracker: 20-minute replay</h1>
+  <p>Real aircraft around Pittsburgh-Butler (KBTP) from ADS-B, seen through a <b>simulated</b> radar and tracked
+     by the live service. Surveillance only: flags are advisory.</p>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <div class="controls">
+      <button id="play">Play</button>
+      <select id="speed" title="playback speed">
+        <option value="1">1x</option><option value="4">4x</option><option value="10" selected>10x</option><option value="25">25x</option>
+      </select>
+      <span id="clock">0:00</span>
+    </div>
+    <input type="range" id="scrub" min="0" value="0">
+
+    <h2>Service status</h2>
+    <div><span id="status" class="status ok">ok</span> <span id="reasons" class="note"></span></div>
+    <table>
+      <tr><td>Aircraft in coverage (truth)</td><td id="n-truth">0</td></tr>
+      <tr><td>Confirmed tracks</td><td id="n-tracks">0</td></tr>
+      <tr><td>Radar plots this scan</td><td id="n-plots">0</td></tr>
+      <tr><td>Processing time</td><td id="latency">0 ms</td></tr>
+    </table>
+
+    <h2>Advisory flags</h2>
+    <div id="flags" class="note">None this scan.</div>
+
+    <h2>Show</h2>
+    <label><input type="checkbox" id="show-truth" checked> True positions (ADS-B)</label>
+    <label><input type="checkbox" id="show-plots" checked> Radar plots</label>
+    <label><input type="checkbox" id="show-cones" checked> 30 s prediction cones</label>
+    <label><input type="checkbox" id="show-trails" checked> Track trails</label>
+
+    <h2>Key</h2>
+    <div class="legend">
+      <div><span class="sw" style="background:var(--track)"></span>Track (service output) and its trail</div>
+      <div><span class="sw" style="border:2px dashed var(--track)"></span>Where it should be in 30 s (90% cone)</div>
+      <div><span class="sw" style="background:var(--truth)"></span>True position (ADS-B)</div>
+      <div><span class="sw" style="background:#222"></span>Radar plot from an aircraft</div>
+      <div><span class="sw" style="background:var(--clutter)"></span>Clutter (false alarm; only the simulator knows)</div>
+      <div><span class="sw" style="background:var(--flag)"></span>Flagged track: worth a look, not a threat call</div>
+    </div>
+
+    <h2>About this replay</h2>
+    <p class="note" id="about">Loading...</p>
+    <p class="note">Aircraft data: TrajAir (Patrikar et al., CMU AirLab), CC BY 4.0. Aircraft are renumbered; no
+       ICAO addresses or tail numbers are published. Map: OpenStreetMap contributors.
+       Code: <a href="https://github.com/MichaelForsyth2000/air-picture-tracker">github.com/MichaelForsyth2000/air-picture-tracker</a>.</p>
+  </aside>
+</main>
+<script>
+const map = L.map("map", { preferCanvas: true });
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 15, attribution: "&copy; OpenStreetMap contributors"
+}).addTo(map);
+const layers = { truth: L.layerGroup().addTo(map), plots: L.layerGroup().addTo(map),
+                 cones: L.layerGroup().addTo(map), trails: L.layerGroup().addTo(map),
+                 tracks: L.layerGroup().addTo(map) };
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let replay, frame = 0, timer = null;
+
+function fmt(s) { const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s % 60)).padStart(2, "0"); }
+
+function trailsUpTo(k, n = 15) {
+  const trails = {};
+  for (let i = Math.max(0, k - n); i <= k; i++)
+    for (const t of replay.scans[i].tracks) (trails[t.id] ||= []).push([t.lat, t.lon]);
+  return trails;
+}
+
+function draw(k) {
+  const s = replay.scans[k];
+  Object.values(layers).forEach(l => l.clearLayers());
+  if ($("show-truth").checked)
+    for (const [, lat, lon] of s.truth)
+      L.circleMarker([lat, lon], { radius: 5, color: css("--truth"), weight: 1, fillOpacity: 0.35 }).addTo(layers.truth);
+  if ($("show-plots").checked)
+    for (const [lat, lon, clutter] of s.plots)
+      L.circleMarker([lat, lon], { radius: 2, stroke: false, fillOpacity: 0.9,
+                                   fillColor: clutter ? css("--clutter") : "#222" }).addTo(layers.plots);
+  if ($("show-trails").checked)
+    for (const pts of Object.values(trailsUpTo(k)))
+      L.polyline(pts, { color: css("--track"), weight: 2, opacity: 0.5 }).addTo(layers.trails);
+  const flags = [];
+  for (const t of s.tracks) {
+    const colour = t.flag ? css("--flag") : css("--track");
+    if ($("show-cones").checked && t.cone30[0] !== null) {
+      L.polyline([[t.lat, t.lon], [t.cone30[0], t.cone30[1]]], { color: colour, weight: 1, dashArray: "3 4" }).addTo(layers.cones);
+      L.circle([t.cone30[0], t.cone30[1]], { radius: t.cone30[2], color: colour, weight: 1, dashArray: "4 4", fill: false }).addTo(layers.cones);
+    }
+    L.circleMarker([t.lat, t.lon], { radius: t.flag ? 8 : 6, color: "#fff", weight: 1.5, fillColor: colour, fillOpacity: 1 })
+      .bindTooltip(`Track ${t.id}: ${t.speed_ms} m/s, heading ${t.heading_deg}&deg;` + (t.flag ? `<br>${t.flag_reason}` : ""))
+      .addTo(layers.tracks);
+    if (t.flag) flags.push(t);
+  }
+  $("status").textContent = s.status;
+  $("status").className = "status " + s.status;
+  $("reasons").textContent = s.reasons.join("; ");
+  $("n-truth").textContent = s.truth.length;
+  $("n-tracks").textContent = s.tracks.length;
+  $("n-plots").textContent = s.plots.length;
+  $("latency").textContent = s.latency_ms + " ms";
+  $("flags").innerHTML = flags.length ? flags.map(t => `<div class="flag"><b>Track ${t.id}</b>: ${t.flag_reason}</div>`).join("")
+                                      : "None this scan.";
+  $("clock").textContent = fmt(s.t) + " / " + fmt(replay.meta.minutes * 60);
+  $("scrub").value = k;
+}
+
+function play() {
+  if (timer) { clearInterval(timer); timer = null; $("play").textContent = "Play"; return; }
+  $("play").textContent = "Pause";
+  const period = replay.meta.radar.scan_period_s * 1000 / Number($("speed").value);
+  timer = setInterval(() => { frame = (frame + 1) % replay.scans.length; draw(frame); }, period);
+}
+
+fetch("replay/replay.json").then(r => r.json()).then(data => {
+  replay = data;
+  const m = data.meta;
+  map.setView([m.radar_lat, m.radar_lon], 10);
+  L.circle([m.radar_lat, m.radar_lon], { radius: m.radar.max_range_m, color: "#999", weight: 1, fill: false, dashArray: "2 6" }).addTo(map);
+  L.circleMarker([m.radar_lat, m.radar_lon], { radius: 5, color: "#000", fillColor: "#fff", fillOpacity: 1, weight: 2 })
+    .bindTooltip("Simulated radar at KBTP: 4 s scan, 50 m / 0.15&deg; noise, 90% detection, 5 false alarms per scan").addTo(map);
+  $("scrub").max = data.scans.length - 1;
+  const inj = m.injected || {};
+  $("about").innerHTML = `${data.scans.length} radar scans (${m.minutes} min) from ${m.date}, the busiest day in the held-out test week,
+    processed by the service on its ONNX edge models (${m.backend}).` +
+    (inj.flagged ? ` <b>One aircraft was altered</b> to make a 180&deg; reversal at ${fmt(inj.at_s)}, so a flag can be shown.
+       It took ${inj.aircraft_tried} ${inj.aircraft_tried === 1 ? "try" : "tries"} to find a reversal the flag caught: in testing it
+       caught only about 1 in 5, because sharp turns are normal at a training airfield.` : "");
+  draw(0);
+});
+$("play").onclick = play;
+$("speed").onchange = () => { if (timer) { play(); play(); } };
+$("scrub").oninput = e => { frame = Number(e.target.value); draw(frame); };
+["show-truth", "show-plots", "show-cones", "show-trails"].forEach(id => $(id).onchange = () => draw(frame));
+</script>
+</body>
+</html>
