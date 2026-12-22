@@ -4,6 +4,8 @@ POST /scan   one scan of detections -> confirmed tracks, each with its
              10/30/60 s prediction cones and an advisory flag
 GET  /health service status and which model bundle is loaded
 GET  /audit  the last scans processed (inputs summary, outputs, timing)
+GET  /tracks the current air picture (the latest scan's result)
+GET  /tracks/{id}  one track
 POST /fuse   cloud role: fuse several radars' track reports into one picture
 POST /reset  forget all tracks (e.g. after the radar restarts)
 
@@ -117,6 +119,7 @@ class AirPicture:
         self.shadow = {}          # track id -> per-track state for the motion model
         self.last_scan_end = None
         self.audit = deque(maxlen=AUDIT_KEEP)
+        self.last_result = None   # the latest ScanResult, for GET /tracks
 
     def _health_reasons(self, scan, frame):
         reasons = []
@@ -236,6 +239,7 @@ class AirPicture:
         self.audit.append({"scan_end": scan.scan_end, "detections": len(frame), "tracks": len(out),
                            "flags": sum(t.flag for t in out), "status": result.status,
                            "reasons": reasons, "latency_ms": round(latency, 2)})
+        self.last_result = result
         return result
 
 
@@ -283,6 +287,21 @@ def scan(body: Scan):
 @app.get("/audit")
 def audit(last: int = 50):
     return list(picture().audit)[-last:]
+
+
+@app.get("/tracks", response_model=ScanResult | None)
+def tracks():
+    """The current picture: the result of the latest scan (null before the first scan)."""
+    return picture().last_result
+
+
+@app.get("/tracks/{track_id}", response_model=TrackOut)
+def track(track_id: int):
+    last = picture().last_result
+    match = [t for t in (last.tracks if last else []) if t.id == track_id]
+    if not match:
+        raise HTTPException(404, f"no confirmed track {track_id} in the latest scan")
+    return match[0]
 
 
 @app.post("/fuse")
