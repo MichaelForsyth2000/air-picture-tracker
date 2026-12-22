@@ -20,3 +20,6 @@ rag = ["fastembed"]
 assistant = ["anthropic", "httpx"]
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]      # scripts/edge_test.py is a script, not a test

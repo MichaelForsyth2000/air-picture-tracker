@@ -1,0 +1,31 @@
+# .github/workflows/tests.yml
+# Runs the test suite on every push and pull request. No secrets and no API key:
+# Claude is replaced by a scripted fake, the live picture by a frozen one, and the
+# service runs on the ONNX models committed in models/edge.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: pip install -e ".[api,edge,assistant,dev]"
+      - name: Test
+        run: pytest -v
+        
